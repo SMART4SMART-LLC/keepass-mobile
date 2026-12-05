@@ -1,0 +1,17 @@
+# Local assistant and tool files (not part of the app)
+.claude/
+.dc/
+.mcp.json
+CLAUDE.md
+CLAUDE.local.md
+claude-start
+
+# All folders that start with an underscore (reference sources, scratch work)
+_*/
+
+# Editors and OS files
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

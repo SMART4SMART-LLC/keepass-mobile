@@ -1,8 +1,17 @@
 # KeePass Mobile
 
-KeePass Mobile is an Android app for KeePass database files (KDBX). It works on complete local database files and keeps them in step with a master file on the home network. It fills user names and passwords into other apps and web pages through the Android autofill service.
+KeePass Mobile is an Android app for KeePass database files (KDBX). It works on the complete database file on the phone and synchronizes it with a master file on an SFTP server, on a Windows share or on the phone. It fills user names and passwords into other apps and web pages through the Android autofill service, and it saves new logins from those forms.
+
+Version 1.0.0, for Android 8.0 and later.
 
 The function reference is KeePass 2.61.1 for Windows. Files that the app saves stay fully usable by KeePass 2.x and KeePassXC.
+
+## First use
+
+1. Build the APK (see Build) and install it on the phone. There is no release in an app store.
+2. Start the app and select the database file with the Android file picker. Unlock it with the master password, the key file, or both. "Use fingerprint next time" on the unlock screen turns on fingerprint unlock.
+3. Autofill: open the database menu, Settings, Autofill service. Android shows its list of autofill services. Select KeePass Mobile.
+4. Synchronization: open the database menu, Synchronization target, and give the SFTP server, the Windows share or the file on the phone. "Synchronize" in the same menu then runs one synchronization. To synchronize after each open or save, make a trigger from a template in Settings, Triggers.
 
 ## Functions
 
@@ -13,11 +22,18 @@ The function reference is KeePass 2.61.1 for Windows. Files that the app saves s
 - Data that the app does not show stays in the file unchanged: custom data (also the trigger key of KeePassXC), deletion records, history, custom icons, passkey and one-time password fields, tags.
 - Clipboard: copied values are marked as sensitive and are cleared after the set time.
 - Lock: after a time without use, when leaving the app (optional), and on Back in the top group. Unsaved changes are saved first.
+- Screenshots: the app can block screenshots and hide its content in the list of recent apps (setting).
 - Synchronization: as KeePass "File > Synchronize". The app reads the other file with the key of the open database, merges it with the rules of KeePass 2.61.1, saves the open database and writes the saved file over the other file. The other file is on an SFTP server, on a Windows share (SMB 2 or 3) or on the phone. The user name and password of the server come from an entry of the database. The host key of an SFTP server is shown at the first connection and is then fixed. A Windows share is given as server, share and file path, with an optional domain. The write to a Windows share goes to a temporary file and one rename over the master. When the server cannot be reached, the app shows one short line and changes nothing: no network permission, server name not found, or the master does not answer. The exception text goes to the debug log only (database menu, Debug log).
 - Save conflict: when another program changed the file since the app read it, the app merges those changes before it saves.
 - Triggers: the KeePass trigger system for the events, conditions and actions that have a use on a phone. A wizard makes and edits triggers on the phone in four steps (When, If, Do, Name and options), from a template such as "Synchronize with the master" or from a blank trigger. Triggers can also come as KeePass XML (from the clipboard or a file) and go back the same way. The trigger list is a plain KeePass XML file in the private folder of the app.
 - Autofill: while a database is unlocked, the app keeps a search index in memory for the autofill service. Matching entries show directly in the form. With a locked database the service only offers "Unlock KeePass Mobile" and does no other work.
 - Save a new login: after you send a form with a new user name or password, Android asks if KeePass Mobile saves it. The app then shows the entry form, filled in with the title, the user name, the password, the address and the group (after the unlock, if the database is locked). When the database has an entry for the same site or app and user name, the app offers to update its password; the old state goes to the history. After the save the app goes to the background. The login waits in memory only, for 5 minutes at most. The offer can be turned off in the settings.
+
+## Permissions and network use
+
+- INTERNET: for the synchronization with an SFTP server or a Windows share, and for the trigger condition "Remote host is reachable". The app makes no other network connection. It has no account, no advertising and no usage statistics.
+- USE_BIOMETRIC (and USE_FINGERPRINT for old Android versions): for fingerprint unlock.
+- The app has no permission for the storage of the phone. It gets access only to the files that you select with the Android file picker.
 
 ## Differences from KeePass
 
@@ -63,13 +79,28 @@ The native key derivation library (Argon2 and the AES-KDF rounds) is built by CM
 
 ## Test status
 
-- Unit and widget tests: merge (KeePass rules and synchronize scenarios), triggers, the trigger wizard, the text forms of a synchronization target, the failure messages, the password generator (generation, profiles, screen) and the match of a saved login with the entries. Run with `flutter test`.
-- Save a new login, release build on the emulator, with a test app that has a login form: the question of Android, the line on the start screen with a locked database, the filled entry form after the unlock, the save and the return to the test app; the same login again gives no question; a changed password gives the choice and updates the entry with one history item. Not tested: web pages in a browser, forms with several password fields, a real phone.
-- Password generator, release build on the emulator: character set and pattern, the dialog for additional entropy, the preview, save as profile, the password of a new entry, "Use this password" in the entry form. The delete of a profile is tested by a widget test only.
-- Release build on the Android 13 emulator: synchronization over SFTP (trigger after open), the messages for an unknown server name and for a stopped server.
-- Tested on an Android 13 emulator: open, unlock with password and key file, edit and save, synchronization over SFTP (also with the server off), triggers after open and after save (also a trigger made with the wizard), autofill locked and unlocked.
-- Windows share, release build on the emulator: the login to the SMB server of a Windows PC was refused with a wrong account, as expected, and the messages for an unknown server name and for a server that does not answer were shown. A read and a write of a file on a share are not tested yet.
-- Not tested yet: fingerprint unlock (the emulator could not enroll a fingerprint), a real phone, a real OpenSSH server (the test server had no atomic rename, so the fallback direct write was used).
+Version 1.0.0. The unit and widget tests pass (79 tests, one skipped) and the analyzer reports no issues. Run them with `flutter test` and `flutter analyze` in `app`.
+
+Covered by unit and widget tests: merge (KeePass rules and synchronize scenarios), triggers, the trigger wizard, the text forms of a synchronization target, the failure messages, the password generator (generation, profiles, screen) and the match of a saved login with the entries.
+
+Tested by hand with the release build on an Android 13 emulator:
+
+- Database: open, unlock with password and key file, edit and save.
+- Synchronization over SFTP, also with the server off and with an unknown server name.
+- Triggers after open and after save, also a trigger made with the wizard.
+- Autofill with a locked and with an unlocked database.
+- Save a new login, with a test app that has a login form: the question of Android, the line on the start screen with a locked database, the filled entry form after the unlock, the save and the return to the test app. The same login again gives no question. A changed password gives the choice and updates the entry with one history item.
+- Password generator: character set and pattern, the dialog for additional entropy, the preview, save as profile, the password of a new entry, "Use this password" in the entry form.
+- Windows share: the login to the SMB server of a Windows PC was refused with a wrong account, as expected. The messages for an unknown server name and for a server that does not answer were shown.
+
+Not tested yet:
+
+- A real phone, in full. Synchronization on a phone is not tested again after the INTERNET permission was added.
+- Windows share: a read and a write of a file on a share.
+- SFTP with a real OpenSSH server. The test server had no atomic rename, so the fallback direct write was used.
+- Fingerprint unlock (the emulator could not enroll a fingerprint).
+- Save a new login: web pages in a browser, and forms with several password fields.
+- Password generator: the delete of a profile has a widget test only.
 
 ## License
 

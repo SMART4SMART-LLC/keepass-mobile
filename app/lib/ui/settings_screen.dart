@@ -24,6 +24,8 @@ const _clipChoices = <int, String>{
   120: '2 minutes',
 };
 
+const _copyright = '(C) SMART4SMART 2026';
+
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -117,6 +119,16 @@ class SettingsScreen extends StatelessWidget {
               );
             },
           ),
+          SwitchListTile(
+            title: const Text('Offer to save new logins'),
+            subtitle: const Text('After you send a form with a new user name or password.'),
+            value: st.offerSave,
+            onChanged: (v) async {
+              st.offerSave = v;
+              await st.save();
+              await AutofillBridge.setSaveOffer(v);
+            },
+          ),
           const Divider(),
           const _Label('Automation'),
           ListTile(
@@ -128,9 +140,14 @@ class SettingsScreen extends StatelessWidget {
           ),
           const Divider(),
           const _Label('About'),
+          const ListTile(
+            title: Text('KeePass Mobile'),
+            subtitle: Text(_copyright),
+          ),
           ListTile(
             title: const Text('Licenses'),
-            onTap: () => showLicensePage(context: context, applicationName: 'KeePass Mobile'),
+            onTap: () => showLicensePage(
+                context: context, applicationName: 'KeePass Mobile', applicationLegalese: _copyright),
           ),
         ]),
       ),

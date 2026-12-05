@@ -46,6 +46,7 @@ class RecentFile {
     this.keyFileName,
     this.syncTarget,
     this.biometricBlob,
+    this.saveGroup,
     DateTime? lastOpened,
   }) : lastOpened = lastOpened ?? DateTime.now();
 
@@ -59,6 +60,10 @@ class RecentFile {
 
   /// Master password, encrypted with the biometric key (base64), or null.
   String? biometricBlob;
+
+  /// UUID (base64, as in the file) of the group of the last login that was
+  /// saved from a form of another app.
+  String? saveGroup;
   DateTime lastOpened;
 
   Map<String, Object?> toJson() => {
@@ -68,6 +73,7 @@ class RecentFile {
         'keyFileName': keyFileName,
         'syncTarget': syncTarget,
         'biometricBlob': biometricBlob,
+        'saveGroup': saveGroup,
         'lastOpened': lastOpened.toIso8601String(),
       };
 
@@ -78,6 +84,7 @@ class RecentFile {
         keyFileName: j['keyFileName'] as String?,
         syncTarget: (j['syncTarget'] as Map?)?.cast<String, Object?>(),
         biometricBlob: j['biometricBlob'] as String?,
+        saveGroup: j['saveGroup'] as String?,
         lastOpened: DateTime.tryParse(j['lastOpened'] as String? ?? ''),
       );
 }
@@ -158,6 +165,10 @@ class Settings extends ChangeNotifier {
   /// Remember the key file of each database.
   bool rememberKeyFile = true;
 
+  /// The autofill service offers to save a login that the user typed into
+  /// a form of another app.
+  bool offerSave = true;
+
   Future<void> load() async {
     final j = await _store.read();
     if (j is Map) {
@@ -166,6 +177,7 @@ class Settings extends ChangeNotifier {
       clipboardSeconds = (j['clipboardSeconds'] as num?)?.toInt() ?? clipboardSeconds;
       secureWindow = j['secureWindow'] as bool? ?? secureWindow;
       rememberKeyFile = j['rememberKeyFile'] as bool? ?? rememberKeyFile;
+      offerSave = j['offerSave'] as bool? ?? offerSave;
     }
     notifyListeners();
   }
@@ -177,6 +189,7 @@ class Settings extends ChangeNotifier {
       'clipboardSeconds': clipboardSeconds,
       'secureWindow': secureWindow,
       'rememberKeyFile': rememberKeyFile,
+      'offerSave': offerSave,
     });
     notifyListeners();
   }

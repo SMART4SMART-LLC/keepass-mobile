@@ -1,0 +1,13 @@
+libsmb2 - SMB2/3 client library
+Copyright (C) Ronnie Sahlberg and the libsmb2 contributors
+https://github.com/sahlberg/libsmb2
+License: GNU Lesser General Public License, version 2.1 or later. The text of version 2.1 follows this notice.
+
+The app contains libsmb2 as the compiled library that the package dart_smb2 supplies (release libsmb2-r16). The library is loaded dynamically (libdart_smb2.so). It was built by https://github.com/ales-drnz/libsmb2-scripts at commit 60bf53fc30543957dc3cf9a474b8b9542533afe1. That commit is the corresponding source of the binary.
+
+The library contains, linked statically, the libcrypto of OpenSSL:
+
+OpenSSL - cryptography library
+Copyright (c) 1998-2026 The OpenSSL Project Authors
+https://www.openssl.org
+License: Apache License, version 2.0. See the entry "OpenSSL".

@@ -79,6 +79,27 @@ open class MainActivity : FlutterFragmentActivity() {
                     (this as? AutofillActivity)?.cancel()
                     result.success(null)
                 }
+                "takePendingSave" -> {
+                    val l = PendingSave.take()
+                    result.success(
+                        l?.let {
+                            mapOf(
+                                "userName" to it.userName,
+                                "password" to it.password,
+                                "domain" to it.domain,
+                                "scheme" to it.scheme,
+                                "package" to it.packageName,
+                                "label" to it.label,
+                            )
+                        }
+                    )
+                }
+                "setSaveOffer" -> {
+                    getSharedPreferences(KpmAutofillService.PREFS, Context.MODE_PRIVATE).edit()
+                        .putBoolean(KpmAutofillService.PREF_OFFER_SAVE, call.argument<Boolean>("on") ?: true)
+                        .apply()
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -105,6 +126,10 @@ open class MainActivity : FlutterFragmentActivity() {
                     } else {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     }
+                    result.success(null)
+                }
+                "moveToBack" -> {
+                    moveTaskToBack(true)
                     result.success(null)
                 }
                 else -> result.notImplemented()

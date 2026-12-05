@@ -121,6 +121,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.7"
+  dart_smb2:
+    dependency: "direct main"
+    description:
+      name: dart_smb2
+      sha256: c2a5e47086f2e6d035a4eb3374f24d77c64e5a5ee7958e433f76a3fb74b050ee
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.5.2"
   dartssh2:
     dependency: "direct main"
     description:

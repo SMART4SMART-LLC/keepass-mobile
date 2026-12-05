@@ -18,6 +18,51 @@ class AutofillRequest {
   final bool trusted;
 }
 
+/// A login that the user typed into a form of another app and that Android
+/// asked to save. It exists in memory only.
+class PendingLogin {
+  PendingLogin({
+    required this.userName,
+    required this.password,
+    this.domain,
+    this.scheme,
+    this.packageName,
+    this.appLabel,
+  });
+
+  final String userName;
+  final String password;
+
+  /// Web domain of the form, null for a form of an app.
+  final String? domain;
+  final String? scheme;
+  final String? packageName;
+  final String? appLabel;
+
+  bool get isWeb => domain != null && domain!.isNotEmpty;
+
+  String get _host {
+    final d = domain!.toLowerCase();
+    return d.startsWith('www.') ? d.substring(4) : d;
+  }
+
+  /// Name of the site or the app, for the title of the entry.
+  String get title {
+    if (isWeb) return _host;
+    final l = appLabel;
+    if (l != null && l.isNotEmpty) return l;
+    return packageName ?? '';
+  }
+
+  /// The address of the entry. For an app it is the address form that the
+  /// autofill index reads, so the next fill finds the entry directly.
+  String get url {
+    if (isWeb) return '${scheme == 'http' ? 'http' : 'https'}://$domain';
+    final p = packageName;
+    return (p == null || p.isEmpty) ? '' : 'androidapp://$p';
+  }
+}
+
 class AutofillBridge {
   AutofillBridge._();
 
@@ -47,6 +92,36 @@ class AutofillBridge {
         for (final k in e.fields.keys)
           if (k.startsWith('KP2A_URL')) fieldText(e, k),
       ];
+
+  /// The entries for the site or the app of [login], without the recycle
+  /// bin: the same host or a parent domain of it, or the same app package.
+  static List<KdbxEntry> entriesFor(KdbxDatabase db, PendingLogin login) {
+    final bin = recycleBin(db);
+    final domain = login.isWeb ? _host(login.domain!) : null;
+    final pkg = login.packageName?.toLowerCase();
+    final found = <KdbxEntry>[];
+    for (final e in db.root.allEntries) {
+      if (e.parent == null || (bin != null && isInGroup(e, bin))) continue;
+      final urls = _urls(db, e);
+      final bool match;
+      if (login.isWeb) {
+        // A web login never counts for the package of its browser.
+        match = domain != null &&
+            urls.map(_host).whereType<String>().any((h) => domain == h || domain.endsWith('.$h'));
+      } else if (pkg != null && pkg.isNotEmpty) {
+        match = [
+          for (final u in urls)
+            if (u.trim().toLowerCase().startsWith('androidapp://')) _package(u),
+          for (final k in e.fields.keys)
+            if (k.startsWith('AndroidApp')) _package(fieldText(e, k)),
+        ].contains(pkg);
+      } else {
+        match = false;
+      }
+      if (match) found.add(e);
+    }
+    return found;
+  }
 
   static List<Map<String, Object?>> buildIndex(KdbxDatabase db) {
     final bin = recycleBin(db);
@@ -125,4 +200,35 @@ class AutofillBridge {
       _ch.invokeMethod<void>('choose', {'title': title, 'userName': userName, 'password': password});
 
   static Future<void> cancel() => _ch.invokeMethod<void>('cancel');
+
+  /// The login of the last save request of Android, or null. The Android
+  /// part forgets it with this call.
+  static Future<PendingLogin?> takePendingSave() async {
+    try {
+      final r = await _ch.invokeMapMethod<String, Object?>('takePendingSave');
+      if (r == null) return null;
+      final password = r['password'] as String? ?? '';
+      if (password.isEmpty) return null;
+      return PendingLogin(
+        userName: r['userName'] as String? ?? '',
+        password: password,
+        domain: r['domain'] as String?,
+        scheme: r['scheme'] as String?,
+        packageName: r['package'] as String?,
+        appLabel: r['label'] as String?,
+      );
+    } catch (e) {
+      AppLog.error('autofill save request', e);
+      return null;
+    }
+  }
+
+  /// Tells the autofill service if it offers to save new logins.
+  static Future<void> setSaveOffer(bool on) async {
+    try {
+      await _ch.invokeMethod<void>('setSaveOffer', {'on': on});
+    } catch (e) {
+      AppLog.error('autofill save setting', e);
+    }
+  }
 }

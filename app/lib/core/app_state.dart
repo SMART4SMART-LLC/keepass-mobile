@@ -8,10 +8,11 @@ import 'autofill.dart';
 import 'events.dart';
 import 'log.dart';
 import 'platform.dart';
+import 'pw_profiles.dart';
 import 'session.dart';
 
 class AppState extends ChangeNotifier with WidgetsBindingObserver {
-  AppState({this.autofillMode = false});
+  AppState({this.autofillMode = false, PwProfiles? pwProfiles}) : pwProfiles = pwProfiles ?? PwProfiles();
 
   /// True in the activity that the autofill service opens.
   final bool autofillMode;
@@ -21,6 +22,14 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   final settings = Settings();
   final recent = RecentFiles();
+  final PwProfiles pwProfiles;
+
+  /// A login that Android asked to save, until the user saved or dropped
+  /// it. In memory only, and dropped after [_pendingLifetime].
+  PendingLogin? get pendingLogin => _pendingLogin;
+  PendingLogin? _pendingLogin;
+  Timer? _pendingTimer;
+  static const _pendingLifetime = Duration(minutes: 5);
 
   DatabaseSession? _session;
   DatabaseSession? get session => _session;
@@ -35,7 +44,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   final _lockListeners = <VoidCallback>[];
 
   Future<void> init() async {
-    await Future.wait([settings.load(), recent.load()]);
+    await Future.wait([settings.load(), recent.load(), pwProfiles.load()]);
     await _applyWindow();
     settings.addListener(_applyWindow);
     WidgetsBinding.instance.addObserver(this);
@@ -46,7 +55,30 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       } catch (e) {
         AppLog.error('autofill request', e);
       }
+    } else {
+      await AutofillBridge.setSaveOffer(settings.offerSave);
+      await checkPendingSave();
     }
+  }
+
+  /// Takes the login of a save request from the autofill service. The app
+  /// calls this at the start and each time it comes to the front.
+  Future<void> checkPendingSave() async {
+    if (autofillMode) return;
+    final l = await AutofillBridge.takePendingSave();
+    if (l == null) return;
+    AppLog.add('autofill: login to save for ${l.isWeb ? l.domain : l.packageName}');
+    _pendingLogin = l;
+    _pendingTimer?.cancel();
+    _pendingTimer = Timer(_pendingLifetime, clearPendingLogin);
+    notifyListeners();
+  }
+
+  void clearPendingLogin() {
+    _pendingTimer?.cancel();
+    if (_pendingLogin == null) return;
+    _pendingLogin = null;
+    notifyListeners();
   }
 
   /// After a save or a synchronization the entries can have changed.
@@ -177,6 +209,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         } else {
           userActivity();
         }
+        checkPendingSave();
       default:
         break;
     }

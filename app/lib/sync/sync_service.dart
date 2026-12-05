@@ -14,6 +14,7 @@ import '../core/placeholders.dart';
 import '../core/platform.dart';
 import '../core/session.dart';
 import 'sftp.dart';
+import 'smb.dart';
 import 'sync_target.dart';
 
 enum SyncFailure {
@@ -26,6 +27,8 @@ enum SyncFailure {
   unknownHostKey,
   hostKeyChanged,
   notFound,
+  accessDenied,
+  inUse,
   readError,
   differentKey,
   notKdbx,
@@ -69,13 +72,43 @@ SyncFailure _sftpFailure(SftpFailure f) => switch (f) {
       SftpFailure.io => SyncFailure.readError,
     };
 
+String _smbReason(SmbFailure f) => switch (f) {
+      SmbFailure.noPermission => 'The app has no network permission. Not synchronized.',
+      SmbFailure.hostNotFound => 'The server name of the master is not found. Not synchronized.',
+      SmbFailure.notReachable => 'The master does not answer. Not synchronized.',
+      SmbFailure.authFailed => 'The server refused the user name or the password.',
+      SmbFailure.notFound => 'The share or the target file does not exist.',
+      SmbFailure.accessDenied => 'The account has no permission for the target file.',
+      SmbFailure.inUse => 'The target file is in use by another program.',
+      SmbFailure.io => 'The target file could not be read or written.',
+    };
+
+SyncFailure _smbFailure(SmbFailure f) => switch (f) {
+      SmbFailure.noPermission => SyncFailure.noPermission,
+      SmbFailure.hostNotFound => SyncFailure.hostNotFound,
+      SmbFailure.notReachable => SyncFailure.notReachable,
+      SmbFailure.authFailed => SyncFailure.authFailed,
+      SmbFailure.notFound => SyncFailure.notFound,
+      SmbFailure.accessDenied => SyncFailure.accessDenied,
+      SmbFailure.inUse => SyncFailure.inUse,
+      SmbFailure.io => SyncFailure.readError,
+    };
+
+/// One line for a failed write to a Windows share.
+String smbWriteReason(SmbFailure f) => switch (f) {
+      SmbFailure.noPermission || SmbFailure.hostNotFound || SmbFailure.notReachable => 'Master not reachable while writing.',
+      SmbFailure.accessDenied => 'The account has no permission to write the target file.',
+      SmbFailure.inUse => 'The target file is in use by another program. It was not written.',
+      _ => 'The target file could not be written.',
+    };
+
 class SyncService {
   SyncService._();
 
   static bool _running = false;
   static bool get running => _running;
 
-  /// The SFTP user name and password for [t]: the parameters of a trigger
+  /// The user name and password of the server of [t]: the parameters of a trigger
   /// when given, else the entry that the target names.
   static (String, String)? credentials(DatabaseSession s, SyncTarget t, {String? user, String? password}) {
     String? u = user, p = password;
@@ -127,6 +160,7 @@ class SyncService {
   static Future<SyncResult> _run(
       DatabaseSession s, SyncTarget t, HostKeyPrompt? ask, String? user, String? password) async {
     SftpConnection? conn;
+    SmbConnection? smb;
     try {
       // Step 3: read the other file.
       Uint8List data;
@@ -142,6 +176,20 @@ class SyncService {
         } on SftpException catch (e) {
           AppLog.add('sftp: $e');
           return SyncResult.failed(_sftpFailure(e.failure), _sftpReason(e.failure));
+        }
+      } else if (t.isSmb) {
+        final c = credentials(s, t, user: user, password: password);
+        if (c == null) {
+          return const SyncResult.failed(SyncFailure.noCredentials,
+              'No user name or password for the Windows share. Select an entry in the target.');
+        }
+        try {
+          smb = await SmbConnection.open(
+              host: t.host!, share: t.share!, user: c.$1, password: c.$2, domain: t.domain);
+          data = await smb.read(t.path!);
+        } on SmbException catch (e) {
+          AppLog.add('smb: $e');
+          return SyncResult.failed(_smbFailure(e.failure), _smbReason(e.failure));
         }
       } else {
         try {
@@ -183,6 +231,8 @@ class SyncService {
       try {
         if (conn != null) {
           await conn.write(t.path!, bytes);
+        } else if (smb != null) {
+          await smb.write(t.path!, bytes);
         } else {
           await writeVerified(t.uri!, bytes, data);
         }
@@ -190,12 +240,16 @@ class SyncService {
         AppLog.add('sftp write: $e');
         return SyncResult.failed(SyncFailure.writeError,
             e.failure == SftpFailure.notReachable ? 'Master not reachable while writing.' : 'The target file could not be written.');
+      } on SmbException catch (e) {
+        AppLog.add('smb write: $e');
+        return SyncResult.failed(SyncFailure.writeError, smbWriteReason(e.failure));
       } on SaveException catch (e) {
         return SyncResult.failed(SyncFailure.writeError, e.reason);
       }
       return const SyncResult.ok();
     } finally {
       conn?.close();
+      await smb?.close();
     }
   }
 }

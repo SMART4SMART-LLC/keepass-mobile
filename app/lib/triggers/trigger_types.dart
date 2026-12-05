@@ -150,7 +150,7 @@ class Cond {
         ParamSpec('Host', ParamKind.text,
             help: 'Server name or address, optionally with :port. Without a port the SFTP port 22 is tested.'),
       ],
-      help: 'A server answers (for example the master on the home network).');
+      help: 'A server answers.');
   static const unsavedChanges = TriggerType('D3CAFAEF282A464A9990D865FCE016ED', 'Database has unsaved changes',
       params: [
         ParamSpec('Database', ParamKind.choice, choices: {0: 'Active', 1: 'Triggering'}),
@@ -175,7 +175,8 @@ class Act {
   static const synchronize = TriggerType('22AD77E417784EED99B4571D02B3AD4D', 'Synchronize active database with a file/URL',
       params: [
         ParamSpec('File/URL', ParamKind.path,
-            help: 'Empty: the synchronization target of the open database. Else sftp://server:port/path.'),
+            help: 'Empty: the synchronization target of the open database. Else sftp://server:port/path, '
+                'smb://server/share/path or \\\\server\\share\\path.'),
         ParamSpec('I/O connection - User name', ParamKind.text,
             help: 'Empty: the user name of the target. A reference to an entry is allowed.'),
         ParamSpec('I/O connection - Password', ParamKind.secret,

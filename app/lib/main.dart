@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'core/app_state.dart';
+import 'core/licenses.dart';
 import 'triggers/trigger_engine.dart';
 import 'ui/app.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerLicenses();
   // The autofill service opens the app with this route.
   final autofill = WidgetsBinding.instance.platformDispatcher.defaultRouteName == '/autofill';
   final state = AppState(autofillMode: autofill);

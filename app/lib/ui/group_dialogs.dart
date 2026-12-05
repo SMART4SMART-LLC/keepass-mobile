@@ -106,7 +106,8 @@ Future<String?> _nameDialog(BuildContext context, String title, String initial) 
 }
 
 /// Selects a target group. [exclude] and its subgroups are not offered.
-Future<KdbxGroup?> pickGroupDialog(BuildContext context, KdbxDatabase db, {KdbxGroup? exclude}) {
+Future<KdbxGroup?> pickGroupDialog(BuildContext context, KdbxDatabase db,
+    {KdbxGroup? exclude, String title = 'Move to'}) {
   final rows = <(KdbxGroup, int)>[];
   void walk(KdbxGroup g, int depth) {
     if (exclude != null && (g == exclude || isInGroup(g, exclude))) return;
@@ -121,7 +122,7 @@ Future<KdbxGroup?> pickGroupDialog(BuildContext context, KdbxDatabase db, {KdbxG
   return showDialog<KdbxGroup>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Move to'),
+      title: Text(title),
       contentPadding: const EdgeInsets.symmetric(vertical: 8),
       content: SizedBox(
         width: 320,

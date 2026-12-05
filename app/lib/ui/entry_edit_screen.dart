@@ -1,11 +1,11 @@
-import 'dart:math';
-
 import 'package:kpasslib/kpasslib.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/app_state.dart';
 import '../core/kdbx_util.dart';
 import '../core/session.dart';
 import 'database_menu.dart';
+import 'generator_screen.dart';
 import 'group_dialogs.dart';
 import 'kp_icons.dart';
 import 'theme.dart';
@@ -21,14 +21,29 @@ class _CustomField {
   bool shown = false;
 }
 
-/// Edits an existing entry ([entry]) or makes a new one in [parent].
+/// Start values of a new entry (a login from a form of another app).
+class EntryPrefill {
+  const EntryPrefill({this.title = '', this.userName = '', this.password = '', this.url = ''});
+
+  final String title;
+  final String userName;
+  final String password;
+  final String url;
+}
+
+/// Edits an existing entry ([entry]) or makes a new one in [parent]. The
+/// screen returns true when the entry was saved to the file.
 class EntryEditScreen extends StatefulWidget {
-  const EntryEditScreen({super.key, required this.session, this.entry, this.parent})
+  const EntryEditScreen({super.key, required this.session, this.entry, this.parent, this.prefill})
       : assert(entry != null || parent != null);
 
   final DatabaseSession session;
   final KdbxEntry? entry;
   final KdbxGroup? parent;
+
+  /// With start values the form also shows the group of the new entry, and
+  /// the user can change it.
+  final EntryPrefill? prefill;
 
   @override
   State<EntryEditScreen> createState() => _EntryEditScreenState();
@@ -47,6 +62,9 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
   DateTime? _expiry;
   late KdbxIcon _icon;
   bool _busy = false;
+
+  /// The group of a new entry.
+  late KdbxGroup? _parent = widget.parent;
 
   KdbxDatabase get db => widget.session.db;
 
@@ -68,9 +86,29 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
       _expiry = e.times.expiry.time?.toLocal();
       _icon = e.icon;
     } else {
-      _user.text = db.meta.defaultUser ?? '';
-      _password.text = generatePassword(const PasswordOptions());
+      final p = widget.prefill;
+      if (p != null) {
+        _title.text = p.title;
+        _user.text = p.userName;
+        _password.text = p.password;
+        _url.text = p.url;
+      } else {
+        _user.text = db.meta.defaultUser ?? '';
+      }
       _icon = KdbxIcon.key;
+    }
+  }
+
+  bool _autoPasswordDone = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // As KeePass: a new entry starts with a generated password.
+    if (_autoPasswordDone) return;
+    _autoPasswordDone = true;
+    if (widget.entry == null && widget.prefill == null) {
+      _password.text = AppScope.read(context).pwProfiles.generateAuto();
     }
   }
 
@@ -145,14 +183,14 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
     final existing = widget.entry;
     if (existing != null) {
       if (!_differs(existing, v)) {
-        Navigator.pop(context);
+        Navigator.pop(context, false);
         return;
       }
       createBackup(db, existing);
       _apply(existing, v);
       touch(existing);
     } else {
-      final e = db.createEntry(parent: widget.parent!);
+      final e = db.createEntry(parent: _parent!);
       e.times = KdbxTimes.fromTime(nowUtc().time);
       e.fields.clear();
       _apply(e, v);
@@ -164,12 +202,13 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
     setState(() => _busy = false);
     // On a failed save the change stays in memory and the group screen shows
     // the "not saved" line with a retry.
-    if (ok || s.dirty) Navigator.pop(context);
+    if (ok || s.dirty) Navigator.pop(context, ok);
   }
 
   Future<void> _generate() async {
-    final r = await showDialog<String>(context: context, builder: (_) => const GeneratorDialog());
-    if (r != null) {
+    final r = await Navigator.of(context)
+        .push(MaterialPageRoute<String>(builder: (_) => GeneratorScreen(previous: _password.text)));
+    if (r != null && mounted) {
       setState(() {
         _password.text = r;
         _showPassword = true;
@@ -227,7 +266,7 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
             Expanded(
               child: TextField(
                 controller: _title,
-                autofocus: widget.entry == null,
+                autofocus: widget.entry == null && widget.prefill == null,
                 decoration: const InputDecoration(labelText: 'Title'),
               ),
             ),
@@ -247,6 +286,17 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
           ]),
         ),
         _text(_url, 'URL', type: TextInputType.url),
+        if (widget.entry == null && widget.prefill != null && _parent != null)
+          ListTile(
+            leading: ItemIcon(db: db, item: _parent!, size: 24),
+            title: const Text('Group'),
+            subtitle: Text(_parent == db.root ? (db.meta.name.isEmpty ? 'Top group' : db.meta.name) : _parent!.name),
+            trailing: const Icon(Icons.chevron_right, color: KpColors.grayText),
+            onTap: () async {
+              final g = await pickGroupDialog(context, db, title: 'Group');
+              if (g != null) setState(() => _parent = g);
+            },
+          ),
         _text(_notes, 'Notes', lines: null, type: TextInputType.multiline),
         _text(_tags, 'Tags (separated by commas)'),
         SwitchListTile(
@@ -330,107 +380,6 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
           ),
         const SizedBox(height: 40),
       ]),
-    );
-  }
-}
-
-class PasswordOptions {
-  const PasswordOptions({
-    this.length = 20,
-    this.upper = true,
-    this.lower = true,
-    this.digits = true,
-    this.special = false,
-  });
-
-  final int length;
-  final bool upper;
-  final bool lower;
-  final bool digits;
-  final bool special;
-}
-
-/// Random password with at least one character of each selected set.
-String generatePassword(PasswordOptions o) {
-  const up = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  const lo = 'abcdefghijklmnopqrstuvwxyz';
-  const di = '0123456789';
-  const sp = '!"#\$%&\'()*+,-./:;<=>?@[\\]^_`{|}~';
-  final sets = [if (o.upper) up, if (o.lower) lo, if (o.digits) di, if (o.special) sp];
-  if (sets.isEmpty || o.length < 1) return '';
-  final rnd = Random.secure();
-  final all = sets.join();
-  final chars = <String>[
-    for (final s in sets.take(o.length)) s[rnd.nextInt(s.length)],
-  ];
-  while (chars.length < o.length) {
-    chars.add(all[rnd.nextInt(all.length)]);
-  }
-  for (var i = chars.length - 1; i > 0; i--) {
-    final j = rnd.nextInt(i + 1);
-    final t = chars[i];
-    chars[i] = chars[j];
-    chars[j] = t;
-  }
-  return chars.join();
-}
-
-class GeneratorDialog extends StatefulWidget {
-  const GeneratorDialog({super.key});
-
-  @override
-  State<GeneratorDialog> createState() => _GeneratorDialogState();
-}
-
-class _GeneratorDialogState extends State<GeneratorDialog> {
-  var _o = const PasswordOptions();
-  late String _pw = generatePassword(_o);
-
-  void _set(PasswordOptions o) => setState(() {
-        _o = o;
-        _pw = generatePassword(o);
-      });
-
-  @override
-  Widget build(BuildContext context) {
-    PasswordOptions copy({int? length, bool? upper, bool? lower, bool? digits, bool? special}) => PasswordOptions(
-          length: length ?? _o.length,
-          upper: upper ?? _o.upper,
-          lower: lower ?? _o.lower,
-          digits: digits ?? _o.digits,
-          special: special ?? _o.special,
-        );
-    return AlertDialog(
-      title: const Text('Generate password'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        SelectableText(_pw, style: const TextStyle(fontFamily: 'monospace', fontSize: 16)),
-        const SizedBox(height: 8),
-        Row(children: [
-          Text('Length ${_o.length}'),
-          Expanded(
-            child: Slider(
-              value: _o.length.toDouble(),
-              min: 4,
-              max: 64,
-              divisions: 60,
-              onChanged: (v) => _set(copy(length: v.round())),
-            ),
-          ),
-        ]),
-        CheckboxListTile(
-            dense: true, title: const Text('A-Z'), value: _o.upper, onChanged: (v) => _set(copy(upper: v))),
-        CheckboxListTile(
-            dense: true, title: const Text('a-z'), value: _o.lower, onChanged: (v) => _set(copy(lower: v))),
-        CheckboxListTile(
-            dense: true, title: const Text('0-9'), value: _o.digits, onChanged: (v) => _set(copy(digits: v))),
-        CheckboxListTile(
-            dense: true, title: const Text('Special'), value: _o.special, onChanged: (v) => _set(copy(special: v))),
-      ]),
-      actions: [
-        TextButton(onPressed: () => _set(_o), child: const Text('New')),
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        TextButton(onPressed: () => Navigator.pop(context, _pw), child: const Text('Use')),
-      ],
     );
   }
 }

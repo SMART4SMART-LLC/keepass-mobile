@@ -357,7 +357,7 @@ class TriggerEngine extends ChangeNotifier with WidgetsBindingObserver {
     }
     for (final t in targets) {
       if (t == null) {
-        if (!silent) _showMessage('Synchronization failed. The target is not an SFTP location or a file of this phone.');
+        if (!silent) _showMessage('Synchronization failed. The target is not an SFTP location, a Windows share or a file of this phone.');
         if (!continueOnError) return;
         continue;
       }

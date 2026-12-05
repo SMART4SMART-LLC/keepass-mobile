@@ -14,12 +14,13 @@ import '../triggers/trigger_types.dart';
 import 'theme.dart';
 import 'trigger_wizard.dart';
 
-/// Host (and port, when it is not 22) of the SFTP synchronization target:
-/// of the open database, else of the most recent database that has one.
+/// Host (and port, when it is not 22) of the synchronization target on a
+/// server: of the open database, else of the most recent database that has
+/// one. A Windows share gives port 445, for the reachability test.
 String masterHostFor(AppState app) {
   String? fromJson(Map<String, Object?>? j) {
     final t = SyncTarget.fromJson(j);
-    if (t == null || !t.isSftp) return null;
+    if (t == null || !(t.isSftp || t.isSmb)) return null;
     return t.port == 22 ? t.host : '${t.host}:${t.port}';
   }
 

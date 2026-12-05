@@ -83,4 +83,8 @@ class AppWindow {
 
   /// Blocks screenshots and the preview in the recent apps list.
   static Future<void> setSecure(bool secure) => _ch.invokeMethod<void>('setSecure', {'secure': secure});
+
+  /// Puts the app in the background: the user is back in the app that was
+  /// in front before.
+  static Future<void> moveToBack() => _ch.invokeMethod<void>('moveToBack');
 }

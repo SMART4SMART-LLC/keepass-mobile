@@ -46,6 +46,23 @@ class StartScreen extends StatelessWidget {
           ),
           body: ListView(
             children: [
+              if (app.pendingLogin != null)
+                Material(
+                  color: KpColors.blueLight,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+                    child: Row(children: [
+                      Expanded(
+                        child: Text('Unlock a database to save the login for ${app.pendingLogin!.title}.'),
+                      ),
+                      IconButton(
+                        tooltip: 'Do not save',
+                        icon: const Icon(Icons.close, color: KpColors.grayText),
+                        onPressed: app.clearPendingLogin,
+                      ),
+                    ]),
+                  ),
+                ),
               if (locked != null) ...[
                 _SectionLabel('Locked'),
                 ListTile(

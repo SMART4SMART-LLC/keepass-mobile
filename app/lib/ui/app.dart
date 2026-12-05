@@ -5,6 +5,7 @@ import '../core/autofill.dart';
 import '../triggers/trigger_engine.dart';
 import 'autofill_screen.dart';
 import 'group_screen.dart';
+import 'save_login.dart';
 import 'start_screen.dart';
 import 'theme.dart';
 
@@ -74,6 +75,42 @@ class _DatabaseNavigator extends StatefulWidget {
 
 class _DatabaseNavigatorState extends State<_DatabaseNavigator> {
   final _nav = GlobalKey<NavigatorState>();
+  late final AppState _app;
+  bool _savingLogin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _app = AppScope.read(context);
+    _app.addListener(_saveLogin);
+    // The first check waits for the navigator of this widget.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _saveLogin();
+    });
+  }
+
+  @override
+  void dispose() {
+    _app.removeListener(_saveLogin);
+    super.dispose();
+  }
+
+  /// Opens the form for a login that Android asked to save. The login
+  /// stays with the app state until the form is done: after a lock in
+  /// between, the form opens again after the next unlock.
+  Future<void> _saveLogin() async {
+    final login = _app.pendingLogin;
+    final s = _app.session;
+    final ctx = _nav.currentContext;
+    if (_savingLogin || login == null || s == null || ctx == null) return;
+    _savingLogin = true;
+    try {
+      await saveLoginFlow(ctx, s, login);
+    } finally {
+      _savingLogin = false;
+    }
+    if (mounted && identical(_app.pendingLogin, login)) _app.clearPendingLogin();
+  }
 
   @override
   Widget build(BuildContext context) {

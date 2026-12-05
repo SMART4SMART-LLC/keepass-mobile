@@ -13,7 +13,9 @@ import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
 import android.service.autofill.InlinePresentation
 import android.service.autofill.SaveCallback
+import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
+import android.os.SystemClock
 import android.text.InputType
 import android.util.Log
 import android.view.View
@@ -24,19 +26,60 @@ import android.widget.inline.InlinePresentationSpec
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import java.util.Locale
 
-/** Fields of a form that the service can fill. */
+/** Fields of a form that the service can fill, and their current values. */
 class ParsedForm(
     val userName: AutofillId?,
     val password: AutofillId?,
     val webDomain: String?,
     val packageName: String,
+    /** All password fields in the order of the form (the first is [password]). */
+    val passwords: List<AutofillId> = emptyList(),
+    val webScheme: String? = null,
+    val userValue: String = "",
+    val passwordValues: List<String> = emptyList(),
 ) {
     val ids: List<AutofillId> get() = listOfNotNull(userName, password)
+}
+
+/**
+ * The login of the last save request. It is kept in memory only, never in a
+ * file or in an intent, and the app takes it once. It is dropped after
+ * [LIFETIME_MS].
+ */
+object PendingSave {
+    class Login(
+        val userName: String,
+        val password: String,
+        val domain: String?,
+        val scheme: String?,
+        val packageName: String,
+        val label: String?,
+        val time: Long,
+    )
+
+    const val LIFETIME_MS = 5 * 60 * 1000L
+
+    @Volatile private var login: Login? = null
+
+    fun set(l: Login) {
+        login = l
+    }
+
+    /** The login, or null when there is none or it is too old. */
+    fun take(): Login? {
+        val l = login
+        login = null
+        if (l == null || SystemClock.elapsedRealtime() - l.time > LIFETIME_MS) return null
+        return l
+    }
 }
 
 object FormParser {
     private val userWords = listOf("user", "login", "email", "e-mail", "mail", "account", "username", "benutzer")
     private val passWords = listOf("pass", "pwd", "kennwort", "passwort")
+
+    /** The most password fields of one form that the service looks at. */
+    private const val MAX_PASSWORD_FIELDS = 4
 
     fun parse(structure: AssistStructure): ParsedForm {
         var user: AutofillId? = null
@@ -44,27 +87,68 @@ object FormParser {
         var lastText: AutofillId? = null
         var userBeforePass: AutofillId? = null
         var domain: String? = null
+        var scheme: String? = null
+        val passwords = ArrayList<AutofillId>()
+        val passwordValues = ArrayList<String>()
+        val values = HashMap<AutofillId, String>()
 
         fun visit(n: AssistStructure.ViewNode) {
-            if (domain == null && !n.webDomain.isNullOrEmpty()) domain = n.webDomain
+            if (domain == null && !n.webDomain.isNullOrEmpty()) {
+                domain = n.webDomain
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) scheme = n.webScheme
+            }
             val id = n.autofillId
             if (id != null && n.autofillType == View.AUTOFILL_TYPE_TEXT && n.visibility == View.VISIBLE) {
-                when (kind(n)) {
+                val k = kind(n)
+                when (k) {
                     1 -> if (user == null) user = id
-                    2 -> if (pass == null) {
-                        pass = id
-                        userBeforePass = lastText
+                    2 -> {
+                        if (pass == null) {
+                            pass = id
+                            userBeforePass = lastText
+                        }
+                        if (passwords.size < MAX_PASSWORD_FIELDS) {
+                            passwords.add(id)
+                            passwordValues.add(textOf(n))
+                        }
                     }
                     else -> {}
                 }
-                if (kind(n) != 2 && isTextInput(n)) lastText = id
+                if (k != 2) {
+                    if (isTextInput(n)) lastText = id
+                    if (k == 1 || isTextInput(n)) values[id] = textOf(n)
+                }
             }
             for (i in 0 until n.childCount) visit(n.getChildAt(i))
         }
 
         for (i in 0 until structure.windowNodeCount) visit(structure.getWindowNodeAt(i).rootViewNode)
         if (user == null && pass != null) user = userBeforePass
-        return ParsedForm(user, pass, domain, structure.activityComponent.packageName)
+        return ParsedForm(
+            user, pass, domain, structure.activityComponent.packageName,
+            passwords, scheme, user?.let { values[it] } ?: "", passwordValues,
+        )
+    }
+
+    private fun textOf(n: AssistStructure.ViewNode): String {
+        val v = n.autofillValue
+        if (v != null && v.isText) return v.textValue.toString()
+        return n.text?.toString() ?: ""
+    }
+
+    /**
+     * The password to save from the values of the password fields of a form.
+     * A form to make an account or to change a password has the new
+     * password twice: that value is used. Else the last value that is not
+     * empty is used (one field: its value; "old, new": the new one).
+     */
+    fun savedPassword(values: List<String>): String {
+        val filled = values.filter { it.isNotEmpty() }
+        if (filled.isEmpty()) return ""
+        for (v in filled) {
+            if (filled.count { it == v } >= 2) return v
+        }
+        return filled.last()
     }
 
     private fun isTextInput(n: AssistStructure.ViewNode): Boolean {
@@ -161,11 +245,94 @@ class KpmAutofillService : AutofillService() {
         }
         val spec = specs.lastOrNull()
         response.addDataset(openAppDataset(form, label, spec, maxInline > 0))
+        saveInfo(form)?.let { response.setSaveInfo(it) }
         callback.onSuccess(response.build())
     }
 
+    /**
+     * Tells Android which fields hold a login, so that it asks the user to
+     * save new or changed values. Null without a password field, or when the
+     * user turned the offer off.
+     */
+    private fun saveInfo(form: ParsedForm): SaveInfo? {
+        val pass = form.password ?: return null
+        if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_OFFER_SAVE, true)) return null
+        var type = SaveInfo.SAVE_DATA_TYPE_PASSWORD
+        val optional = ArrayList<AutofillId>()
+        form.userName?.let {
+            type = type or SaveInfo.SAVE_DATA_TYPE_USERNAME
+            optional.add(it)
+        }
+        optional.addAll(form.passwords.filter { it != pass && it != form.userName })
+        val b = SaveInfo.Builder(type, arrayOf(pass))
+        if (optional.isNotEmpty()) b.setOptionalIds(optional.toTypedArray())
+        // Also for forms in one window (web pages, apps with one activity):
+        // the request comes when the fields go away.
+        b.setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE)
+        return b.build()
+    }
+
+    /**
+     * The user accepted the save question of Android. The service keeps the
+     * login in memory and opens the app, which shows the entry form (after
+     * the unlock, when the database is locked). No file is read and no part
+     * of the Flutter app is started here.
+     */
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
-        callback.onSuccess()
+        val structure = request.fillContexts.lastOrNull()?.structure
+        if (structure == null) {
+            callback.onSuccess()
+            return
+        }
+        val form = FormParser.parse(structure)
+        val password = FormParser.savedPassword(form.passwordValues)
+        Log.d(TAG, "save request: package=${form.packageName} domain=${form.webDomain} " +
+            "user=${form.userValue.isNotEmpty()} password=${password.isNotEmpty()}")
+        if (password.isEmpty() || form.packageName == packageName) {
+            callback.onSuccess()
+            return
+        }
+        // Nothing to do for a login that the open database has already.
+        val items = AutofillIndex.current()
+        if (items != null) {
+            val matches = if (form.webDomain != null) {
+                AutofillIndex.matchDomain(items, form.webDomain)
+            } else {
+                AutofillIndex.matchPackage(items, form.packageName)
+            }
+            if (matches.any { it.userName.equals(form.userValue, ignoreCase = true) && it.password == password }) {
+                callback.onSuccess()
+                return
+            }
+        }
+        PendingSave.set(
+            PendingSave.Login(
+                userName = form.userValue,
+                password = password,
+                domain = form.webDomain,
+                scheme = form.webScheme,
+                packageName = form.packageName,
+                label = if (form.webDomain == null) appLabel(form.packageName) else null,
+                time = SystemClock.elapsedRealtime(),
+            )
+        )
+        val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val pi = PendingIntent.getActivity(
+                this, REQUEST_SAVE, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            callback.onSuccess(pi.intentSender)
+        } else {
+            startActivity(intent)
+            callback.onSuccess()
+        }
+    }
+
+    /** The name of an app, or null when Android does not show the app to this app. */
+    private fun appLabel(pkg: String): String? = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (e: Exception) {
+        null
     }
 
     private fun presentation(title: String, subtitle: String): RemoteViews {
@@ -226,7 +393,10 @@ class KpmAutofillService : AutofillService() {
 
     companion object {
         const val REQUEST_AUTH = 7201
+        const val REQUEST_SAVE = 7202
         const val TAG = "KpmAutofill"
+        const val PREFS = "kpm_autofill"
+        const val PREF_OFFER_SAVE = "offerSave"
 
         fun isEnabled(context: Context): Boolean {
             val am = context.getSystemService(android.view.autofill.AutofillManager::class.java) ?: return false

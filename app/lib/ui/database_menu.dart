@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_state.dart';
 import '../core/log.dart';
 import '../core/session.dart';
+import 'generator_screen.dart';
 import 'log_screen.dart';
 import 'settings_screen.dart';
 import 'sync_ui.dart';
@@ -81,6 +82,9 @@ class DatabaseMenu extends StatelessWidget {
           case 'target':
             await Navigator.of(context)
                 .push(MaterialPageRoute<void>(builder: (_) => SyncTargetScreen(session: session)));
+          case 'generator':
+            await Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => const GeneratorScreen(accept: false)));
           case 'lock':
             await app.requestLock('menu');
           case 'settings':
@@ -94,6 +98,7 @@ class DatabaseMenu extends StatelessWidget {
         PopupMenuItem(value: 'save', child: Text('Save')),
         PopupMenuItem(value: 'sync', child: Text('Synchronize')),
         PopupMenuItem(value: 'target', child: Text('Synchronization target')),
+        PopupMenuItem(value: 'generator', child: Text('Password generator')),
         PopupMenuItem(value: 'lock', child: Text('Lock')),
         PopupMenuDivider(),
         PopupMenuItem(value: 'settings', child: Text('Settings')),

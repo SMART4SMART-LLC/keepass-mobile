@@ -7,6 +7,7 @@ import '../core/log.dart';
 import '../core/platform.dart';
 import '../core/session.dart';
 import '../sync/sftp.dart';
+import '../sync/smb.dart';
 import '../sync/sync_service.dart';
 import '../sync/sync_target.dart';
 import 'entry_picker.dart';
@@ -80,6 +81,8 @@ class _SyncTargetScreenState extends State<SyncTargetScreen> {
   final _port = TextEditingController(text: '22');
   final _path = TextEditingController();
   final _user = TextEditingController();
+  final _share = TextEditingController();
+  final _domain = TextEditingController();
   String? _entryId;
   String? _fileUri;
   String? _fileName;
@@ -100,6 +103,13 @@ class _SyncTargetScreenState extends State<SyncTargetScreen> {
         _path.text = t.path!;
         _user.text = t.userName ?? '';
         _entryId = t.credentialEntry;
+      } else if (t.isSmb) {
+        _host.text = t.host!;
+        _share.text = t.share!;
+        _path.text = t.path!;
+        _user.text = t.userName ?? '';
+        _domain.text = t.domain ?? '';
+        _entryId = t.credentialEntry;
       } else {
         _fileUri = t.uri;
         _fileName = t.name;
@@ -109,7 +119,7 @@ class _SyncTargetScreenState extends State<SyncTargetScreen> {
 
   @override
   void dispose() {
-    for (final c in [_host, _port, _path, _user]) {
+    for (final c in [_host, _port, _path, _user, _share, _domain]) {
       c.dispose();
     }
     super.dispose();
@@ -137,6 +147,21 @@ class _SyncTargetScreenState extends State<SyncTargetScreen> {
         userName: _user.text.trim().isEmpty ? null : _user.text.trim(),
       );
     }
+    if (_kind == 'smb') {
+      // "\\server" and "server" are both accepted.
+      final host = _host.text.trim().replaceAll(RegExp(r'^[\\/]+|[\\/]+$'), '');
+      final share = SyncTarget.cleanSharePath(_share.text);
+      final path = SyncTarget.cleanSharePath(_path.text);
+      if (host.isEmpty || share.isEmpty || share.contains('/') || path.isEmpty) return null;
+      return SyncTarget.smb(
+        host: host,
+        share: share,
+        path: path,
+        credentialEntry: _entryId,
+        userName: _user.text.trim().isEmpty ? null : _user.text.trim(),
+        domain: _domain.text.trim().isEmpty ? null : _domain.text.trim(),
+      );
+    }
     if (_fileUri == null) return null;
     return SyncTarget.file(uri: _fileUri!, name: _fileName ?? 'file');
   }
@@ -144,7 +169,11 @@ class _SyncTargetScreenState extends State<SyncTargetScreen> {
   Future<void> _test() async {
     final t = _build();
     if (t == null) {
-      setState(() => _status = 'Fill in the server, the path and the credentials.');
+      setState(() => _status = _kind == 'file'
+          ? 'Select a file.'
+          : _kind == 'smb'
+              ? 'Fill in the server, the share (one name) and the file path.'
+              : 'Fill in the server, the path and the credentials.');
       return;
     }
     setState(() {
@@ -168,6 +197,20 @@ class _SyncTargetScreenState extends State<SyncTargetScreen> {
             conn.close();
           }
         }
+      } else if (t.isSmb) {
+        final c = SyncService.credentials(s, t);
+        if (c == null) {
+          msg = 'Select the entry with the user name and the password.';
+        } else {
+          final conn = await SmbConnection.open(
+              host: t.host!, share: t.share!, user: c.$1, password: c.$2, domain: t.domain);
+          try {
+            final data = await conn.read(t.path!);
+            msg = 'Connected. The target file has ${data.length} bytes.';
+          } finally {
+            await conn.close();
+          }
+        }
       } else {
         final data = await Documents.read(t.uri!);
         msg = 'The target file has ${data.length} bytes.';
@@ -183,6 +226,18 @@ class _SyncTargetScreenState extends State<SyncTargetScreen> {
         SftpFailure.hostKeyChanged => 'The host key of the server has changed.',
         SftpFailure.notFound => 'Connected, but the target file does not exist.',
         SftpFailure.io => 'The connection to the server failed.',
+      };
+    } on SmbException catch (e) {
+      AppLog.add('test: $e');
+      msg = switch (e.failure) {
+        SmbFailure.noPermission => 'The app has no network permission.',
+        SmbFailure.hostNotFound => 'The server name is not found.',
+        SmbFailure.notReachable => 'The server does not answer.',
+        SmbFailure.authFailed => 'The server refused the user name or the password.',
+        SmbFailure.notFound => 'Connected, but the share or the target file does not exist.',
+        SmbFailure.accessDenied => 'Connected, but the account has no permission for the target file.',
+        SmbFailure.inUse => 'Connected, but the target file is in use by another program.',
+        SmbFailure.io => 'The connection to the server failed.',
       };
     } catch (e) {
       AppLog.error('test target', e);
@@ -225,6 +280,16 @@ class _SyncTargetScreenState extends State<SyncTargetScreen> {
     }
   }
 
+  Widget _credentialsTile(KdbxEntry? entry) => ListTile(
+        leading: entry == null ? const Icon(Icons.key_outlined) : ItemIcon(db: s.db, item: entry),
+        title: Text(entry == null ? 'Credentials: select an entry' : fieldText(entry, fTitle)),
+        subtitle: Text(entry == null
+            ? 'The user name and the password come from an entry of this database.'
+            : 'User name: ${fieldText(entry, fUserName)}'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: _pickEntry,
+      );
+
   @override
   Widget build(BuildContext context) {
     final entry = _entry;
@@ -238,7 +303,8 @@ class _SyncTargetScreenState extends State<SyncTargetScreen> {
           groupValue: _kind,
           onChanged: (v) => setState(() => _kind = v ?? _kind),
           child: const Column(children: [
-            RadioListTile<String>(value: 'sftp', title: Text('SFTP server (master on the home network)')),
+            RadioListTile<String>(value: 'sftp', title: Text('SFTP server')),
+            RadioListTile<String>(value: 'smb', title: Text('Windows share')),
             RadioListTile<String>(value: 'file', title: Text('Another file on this phone')),
           ]),
         ),
@@ -271,21 +337,70 @@ class _SyncTargetScreenState extends State<SyncTargetScreen> {
                 autocorrect: false,
                 decoration: const InputDecoration(labelText: 'Path of the file', hintText: '/home/me/passwords.kdbx')),
           ),
-          ListTile(
-            leading: entry == null ? const Icon(Icons.key_outlined) : ItemIcon(db: s.db, item: entry),
-            title: Text(entry == null ? 'Credentials: select an entry' : fieldText(entry, fTitle)),
-            subtitle: Text(entry == null
-                ? 'The user name and the password come from an entry of this database.'
-                : 'User name: ${fieldText(entry, fUserName)}'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: _pickEntry,
-          ),
+          _credentialsTile(entry),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
             child: TextField(
                 controller: _user,
                 autocorrect: false,
                 decoration: const InputDecoration(labelText: 'Other user name (optional)')),
+          ),
+        ] else if (_kind == 'smb') ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+            child: Row(children: [
+              Expanded(
+                flex: 3,
+                child: TextField(
+                    controller: _host,
+                    keyboardType: TextInputType.url,
+                    autocorrect: false,
+                    decoration: const InputDecoration(labelText: 'Server (name or address)')),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                    controller: _share,
+                    autocorrect: false,
+                    decoration: const InputDecoration(labelText: 'Share')),
+              ),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+            child: TextField(
+                controller: _path,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                    labelText: 'Path of the file in the share', hintText: 'KeePass/passwords.kdbx')),
+          ),
+          _credentialsTile(entry),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+            child: Row(children: [
+              Expanded(
+                flex: 3,
+                child: TextField(
+                    controller: _user,
+                    autocorrect: false,
+                    decoration: const InputDecoration(labelText: 'Other user name (optional)')),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                    controller: _domain,
+                    autocorrect: false,
+                    decoration: const InputDecoration(labelText: 'Domain (optional)')),
+              ),
+            ]),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Text('The connection uses port 445. A Windows share has no server key: the app cannot check '
+                'that the server is your server.',
+                style: TextStyle(color: KpColors.grayText, fontSize: 13)),
           ),
         ] else
           ListTile(

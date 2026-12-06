@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'app_store.dart';
 import 'autofill.dart';
+import 'autotype_bridge.dart';
 import 'events.dart';
 import 'log.dart';
 import 'platform.dart';
@@ -102,6 +103,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     } catch (e) {
       AppLog.error('window flag', e);
     }
+    // The keyboard reads these settings without the Dart part.
+    await AutoTypeBridge.setOptions(switchBack: settings.keyboardSwitchBack, secure: settings.secureWindow);
   }
 
   void addLockListener(VoidCallback l) => _lockListeners.add(l);
@@ -127,7 +130,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     s.close();
     _session = null;
     _lockTimer?.cancel();
-    AutofillBridge.clear();
+    AutofillBridge.clear(timerOnly: reason == 'timeout');
     for (final l in List.of(_lockListeners)) {
       l();
     }

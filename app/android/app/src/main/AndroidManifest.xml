@@ -57,6 +57,43 @@
                 android:name="android.autofill"
                 android:resource="@xml/autofill_service" />
         </service>
+        <!-- Auto-type: the short list of entries that the accessibility
+             service shows when several entries match. -->
+        <activity
+            android:name=".TypePickActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.DeviceDefault.Light.Dialog" />
+        <!-- Auto-type: the app keyboard. The user switches it on in the
+             keyboard settings of Android. -->
+        <service
+            android:name=".KpmKeyboardService"
+            android:label="KeePass Mobile keyboard"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/input_method" />
+        </service>
+        <!-- Auto-type: the accessibility service. It needs Android 13
+             (its own input connection); on older versions it is off. -->
+        <service
+            android:name=".KpmAccessibilityService"
+            android:label="KeePass Mobile"
+            android:enabled="@bool/kpm_accessibility_service"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service" />
+        </service>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

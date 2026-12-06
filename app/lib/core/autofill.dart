@@ -1,21 +1,28 @@
 // Bridge to the Android autofill service: the search index (filled while a
 // database is unlocked, cleared at lock) and the autofill mode of the app.
+import 'dart:math';
+
 import 'package:flutter/services.dart';
 import 'package:kpasslib/kpasslib.dart';
 
+import 'autotype.dart';
 import 'kdbx_util.dart';
 import 'log.dart';
 import 'placeholders.dart';
 import 'session.dart';
 
 class AutofillRequest {
-  AutofillRequest(this.domain, this.packageName, this.trusted);
+  AutofillRequest(this.domain, this.packageName, this.trusted, {this.typeMode = false});
 
   final String? domain;
   final String? packageName;
 
   /// False when the web domain comes from an app that is not a known browser.
   final bool trusted;
+
+  /// True when the app keyboard or the accessibility service opened the
+  /// window: the selected entry is typed, not filled in by Android.
+  final bool typeMode;
 }
 
 /// A login that the user typed into a form of another app and that Android
@@ -68,6 +75,12 @@ class AutofillBridge {
 
   static const _ch = MethodChannel('kpm/autofill');
   static DateTime _lastTouch = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Names this window of the app to the Android part. The app and the
+  /// window that the autofill service opens each have their own Dart part
+  /// and their own lock timer; a lock erases only the index that the same
+  /// window published.
+  static final int _owner = 1 + Random().nextInt(0x7ffffffe);
 
   static String? _host(String url) {
     final t = url.trim();
@@ -139,16 +152,27 @@ class AutofillBridge {
           if (k.startsWith('AndroidApp')) ?_package(fieldText(e, k)),
       }.toList();
       if (hosts.isEmpty && packages.isEmpty) continue;
-      items.add({
-        'uuid': e.uuid.string,
-        'title': resolvePlaceholders(db, e, fieldText(e, fTitle)),
-        'userName': resolvePlaceholders(db, e, fieldText(e, fUserName)),
-        'password': resolvePlaceholders(db, e, fieldText(e, fPassword)),
-        'hosts': hosts,
-        'packages': packages,
-      });
+      items.add(itemOf(db, e, hosts: hosts, packages: packages));
     }
     return items;
+  }
+
+  /// One entry for the Android part: the values to fill in, the auto-type
+  /// state with the compiled sequence, and the other text fields.
+  static Map<String, Object?> itemOf(KdbxDatabase db, KdbxEntry e,
+      {List<String> hosts = const [], List<String> packages = const []}) {
+    final (seq, steps) = autoTypeOf(db, e);
+    return {
+      'uuid': e.uuid.string,
+      'title': resolvePlaceholders(db, e, fieldText(e, fTitle)),
+      'userName': resolvePlaceholders(db, e, fieldText(e, fUserName)),
+      'password': resolvePlaceholders(db, e, fieldText(e, fPassword)),
+      'hosts': hosts,
+      'packages': packages,
+      'seq': seq,
+      'steps': steps,
+      'fields': otherFields(db, e),
+    };
   }
 
   static int deadline(int lockSeconds) =>
@@ -158,7 +182,8 @@ class AutofillBridge {
     try {
       final items = buildIndex(s.db);
       final name = s.db.meta.name.isNotEmpty ? s.db.meta.name : s.file.name;
-      await _ch.invokeMethod<void>('setIndex', {'items': items, 'deadline': deadline(lockSeconds), 'name': name});
+      await _ch.invokeMethod<void>(
+          'setIndex', {'items': items, 'deadline': deadline(lockSeconds), 'name': name, 'owner': _owner});
     } catch (e) {
       AppLog.error('autofill index', e);
     }
@@ -169,13 +194,15 @@ class AutofillBridge {
     if (now.difference(_lastTouch).inSeconds < 5) return;
     _lastTouch = now;
     try {
-      await _ch.invokeMethod<void>('touch', {'deadline': deadline(lockSeconds)});
+      await _ch.invokeMethod<void>('touch', {'deadline': deadline(lockSeconds), 'owner': _owner});
     } catch (_) {}
   }
 
-  static Future<void> clear() async {
+  /// Erases the index at a lock. [timerOnly] is true for the lock timer of
+  /// this window: it erases the index only when this window published it.
+  static Future<void> clear({bool timerOnly = false}) async {
     try {
-      await _ch.invokeMethod<void>('clear');
+      await _ch.invokeMethod<void>('clear', {'owner': timerOnly ? _owner : 0});
     } catch (_) {}
   }
 
@@ -193,8 +220,15 @@ class AutofillBridge {
   static Future<AutofillRequest?> request() async {
     final r = await _ch.invokeMapMethod<String, Object?>('request');
     if (r == null) return null;
-    return AutofillRequest(r['domain'] as String?, r['package'] as String?, (r['trusted'] as bool?) ?? true);
+    return AutofillRequest(r['domain'] as String?, r['package'] as String?, (r['trusted'] as bool?) ?? true,
+        typeMode: r['mode'] == 'type');
   }
+
+  /// Type mode of the selection window: [item] (see [itemOf]) becomes the
+  /// entry that the keyboard and the accessibility service type, and the
+  /// window closes.
+  static Future<void> chooseType(Map<String, Object?> item) =>
+      _ch.invokeMethod<void>('chooseType', {'item': item});
 
   static Future<void> choose(String title, String userName, String password) =>
       _ch.invokeMethod<void>('choose', {'title': title, 'userName': userName, 'password': password});

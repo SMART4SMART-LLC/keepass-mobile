@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app keyboard (auto-type). -->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.smart4smart.keepassmobile.MainActivity"
+    android:supportsSwitchingToNextInputMethod="true" />

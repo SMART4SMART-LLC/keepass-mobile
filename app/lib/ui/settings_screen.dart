@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/app_state.dart';
 import '../core/autofill.dart';
+import '../core/autotype_bridge.dart';
 import 'theme.dart';
 import 'triggers_screen.dart';
 
@@ -127,6 +128,46 @@ class SettingsScreen extends StatelessWidget {
               st.offerSave = v;
               await st.save();
               await AutofillBridge.setSaveOffer(v);
+            },
+          ),
+          const Divider(),
+          const _Label('Auto-type'),
+          FutureBuilder<AutoTypeStatus>(
+            future: AutoTypeBridge.status(),
+            builder: (context, snap) {
+              final s = snap.data ?? const AutoTypeStatus();
+              return Column(children: [
+                ListTile(
+                  title: const Text('App keyboard'),
+                  subtitle: Text(s.keyboardEnabled
+                      ? 'On. Select "KeePass Mobile keyboard" in a text field of another app to type a login.'
+                      : 'Off. Tap to switch on "KeePass Mobile keyboard" in the keyboard settings of the phone.'),
+                  trailing: const Icon(Icons.open_in_new),
+                  onTap: AutoTypeBridge.openKeyboardSettings,
+                ),
+                ListTile(
+                  title: const Text('Accessibility service'),
+                  subtitle: Text(!s.accessibilitySupported
+                      ? 'Needs Android 13 or later.'
+                      : s.accessibilityEnabled
+                          ? 'On. Press the accessibility button in a login form to type the login. The service '
+                              'reads the app name, the address bar of a browser and the input fields, and only '
+                              'after you press the button.'
+                          : 'Off. Tap to switch on "KeePass Mobile" in the accessibility settings of the phone. '
+                              'The accessibility button then types a login without a keyboard change.'),
+                  trailing: s.accessibilitySupported ? const Icon(Icons.open_in_new) : null,
+                  enabled: s.accessibilitySupported,
+                  onTap: AutoTypeBridge.openAccessibilitySettings,
+                ),
+              ]);
+            },
+          ),
+          SwitchListTile(
+            title: const Text('Change back to the previous keyboard after a login'),
+            value: st.keyboardSwitchBack,
+            onChanged: (v) async {
+              st.keyboardSwitchBack = v;
+              await st.save();
             },
           ),
           const Divider(),

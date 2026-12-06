@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kpm_accessibility_summary">Types a login from the open database into another app.</string>
+    <string name="kpm_accessibility_description">Press the accessibility button while a login form is open. KeePass Mobile then types the user name and the password of the matching entry of the open database into the form.\n\nThe service reads the screen only after you press the button: the name of the app, the address bar of a browser and the input fields. It stores nothing.</string>
+</resources>

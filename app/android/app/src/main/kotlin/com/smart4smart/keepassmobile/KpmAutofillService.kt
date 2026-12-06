@@ -75,7 +75,7 @@ object PendingSave {
 }
 
 object FormParser {
-    private val userWords = listOf("user", "login", "email", "e-mail", "mail", "account", "username", "benutzer")
+    val userWords = listOf("user", "login", "email", "e-mail", "mail", "account", "username", "benutzer")
     private val passWords = listOf("pass", "pwd", "kennwort", "passwort")
 
     /** The most password fields of one form that the service looks at. */

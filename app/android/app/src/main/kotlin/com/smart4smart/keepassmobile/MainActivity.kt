@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.Settings
 import android.os.PersistableBundle
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -27,26 +28,22 @@ open class MainActivity : FlutterFragmentActivity() {
         MethodChannel(messenger, "kpm/autofill").setMethodCallHandler { call, result ->
             when (call.method) {
                 "setIndex" -> {
-                    val list = (call.argument<List<Map<String, Any?>>>("items") ?: emptyList()).map { m ->
-                        @Suppress("UNCHECKED_CAST")
-                        AutofillIndex.Item(
-                            uuid = m["uuid"] as? String ?: "",
-                            title = m["title"] as? String ?: "",
-                            userName = m["userName"] as? String ?: "",
-                            password = m["password"] as? String ?: "",
-                            hosts = (m["hosts"] as? List<String>) ?: emptyList(),
-                            packages = (m["packages"] as? List<String>) ?: emptyList(),
-                        )
-                    }
-                    AutofillIndex.set(list, (call.argument<Number>("deadline") ?: 0).toLong(), call.argument<String>("name") ?: "")
+                    val list = (call.argument<List<Map<String, Any?>>>("items") ?: emptyList())
+                        .map { AutofillIndex.itemOf(it) }
+                    AutofillIndex.set(
+                        list, (call.argument<Number>("deadline") ?: 0).toLong(),
+                        call.argument<String>("name") ?: "", (call.argument<Number>("owner") ?: 0).toInt(),
+                    )
                     result.success(null)
                 }
                 "touch" -> {
-                    AutofillIndex.touch((call.argument<Number>("deadline") ?: 0).toLong())
+                    AutofillIndex.touch(
+                        (call.argument<Number>("deadline") ?: 0).toLong(), (call.argument<Number>("owner") ?: 0).toInt()
+                    )
                     result.success(null)
                 }
                 "clear" -> {
-                    AutofillIndex.clear()
+                    AutofillIndex.clear((call.argument<Number>("owner") ?: 0).toInt())
                     result.success(null)
                 }
                 "status" -> result.success(
@@ -75,6 +72,11 @@ open class MainActivity : FlutterFragmentActivity() {
                     )
                     result.success(null)
                 }
+                "chooseType" -> {
+                    val item = call.argument<Map<String, Any?>>("item")
+                    if (item != null) (this as? AutofillActivity)?.chooseType(AutofillIndex.itemOf(item))
+                    result.success(null)
+                }
                 "cancel" -> {
                     (this as? AutofillActivity)?.cancel()
                     result.success(null)
@@ -97,6 +99,46 @@ open class MainActivity : FlutterFragmentActivity() {
                 "setSaveOffer" -> {
                     getSharedPreferences(KpmAutofillService.PREFS, Context.MODE_PRIVATE).edit()
                         .putBoolean(KpmAutofillService.PREF_OFFER_SAVE, call.argument<Boolean>("on") ?: true)
+                        .apply()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(messenger, "kpm/autotype").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "status" -> result.success(
+                    mapOf(
+                        "keyboardEnabled" to KpmKeyboardService.isEnabled(this),
+                        "keyboardSelected" to KpmKeyboardService.isSelected(this),
+                        "accessibilitySupported" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU),
+                        "accessibilityEnabled" to AutoType.accessibilityEnabled(this),
+                    )
+                )
+                "openKeyboardSettings" -> {
+                    startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                    result.success(null)
+                }
+                "openAccessibilitySettings" -> {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    result.success(null)
+                }
+                "showKeyboardPicker" -> {
+                    getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+                    result.success(null)
+                }
+                // The entry of the entry screen: typed into the first other
+                // app in which the keyboard or the accessibility service runs.
+                "typeEntry" -> {
+                    val item = call.argument<Map<String, Any?>>("item")
+                    if (item != null) TypeTarget.set(AutofillIndex.itemOf(item), null)
+                    result.success(null)
+                }
+                "setOptions" -> {
+                    getSharedPreferences(KpmAutofillService.PREFS, Context.MODE_PRIVATE).edit()
+                        .putBoolean(AutoType.PREF_SWITCH_BACK, call.argument<Boolean>("switchBack") ?: true)
+                        .putBoolean(AutoType.PREF_SECURE, call.argument<Boolean>("secure") ?: true)
                         .apply()
                     result.success(null)
                 }

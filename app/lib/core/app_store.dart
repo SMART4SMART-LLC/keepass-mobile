@@ -169,6 +169,10 @@ class Settings extends ChangeNotifier {
   /// a form of another app.
   bool offerSave = true;
 
+  /// The app keyboard changes back to the previous keyboard after it typed
+  /// a login.
+  bool keyboardSwitchBack = true;
+
   Future<void> load() async {
     final j = await _store.read();
     if (j is Map) {
@@ -178,6 +182,7 @@ class Settings extends ChangeNotifier {
       secureWindow = j['secureWindow'] as bool? ?? secureWindow;
       rememberKeyFile = j['rememberKeyFile'] as bool? ?? rememberKeyFile;
       offerSave = j['offerSave'] as bool? ?? offerSave;
+      keyboardSwitchBack = j['keyboardSwitchBack'] as bool? ?? keyboardSwitchBack;
     }
     notifyListeners();
   }
@@ -190,6 +195,7 @@ class Settings extends ChangeNotifier {
       'secureWindow': secureWindow,
       'rememberKeyFile': rememberKeyFile,
       'offerSave': offerSave,
+      'keyboardSwitchBack': keyboardSwitchBack,
     });
     notifyListeners();
   }

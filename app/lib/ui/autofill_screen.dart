@@ -77,6 +77,11 @@ class _AutofillPickScreenState extends State<AutofillPickScreen> {
         await saveWithMessage(context, s);
       }
     }
+    if (req?.typeMode ?? false) {
+      AppLog.add('auto-type: entry selected for $_target');
+      await AutofillBridge.chooseType(AutofillBridge.itemOf(db, e));
+      return;
+    }
     AppLog.add('autofill: entry selected for $_target');
     await AutofillBridge.choose(fieldText(e, fTitle), user, pw);
   }
@@ -93,7 +98,7 @@ class _AutofillPickScreenState extends State<AutofillPickScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Fill in'),
+          title: Text((req?.typeMode ?? false) ? 'Type into' : 'Fill in'),
           leading: IconButton(icon: const Icon(Icons.close), onPressed: () => AutofillBridge.cancel()),
         ),
         body: Column(children: [

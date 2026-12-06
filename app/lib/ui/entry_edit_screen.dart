@@ -191,6 +191,9 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
       touch(existing);
     } else {
       final e = db.createEntry(parent: _parent!);
+      // The library switches auto-type off for a new entry in a group that
+      // inherits the switch. KeePass creates an entry with auto-type on.
+      e.autoType.enabled = true;
       e.times = KdbxTimes.fromTime(nowUtc().time);
       e.fields.clear();
       _apply(e, v);

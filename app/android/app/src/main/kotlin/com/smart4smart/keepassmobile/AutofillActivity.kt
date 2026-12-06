@@ -1,6 +1,7 @@
 package com.smart4smart.keepassmobile
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.service.autofill.Dataset
@@ -21,7 +22,21 @@ class AutofillActivity : MainActivity() {
         "domain" to intent.getStringExtra(EXTRA_DOMAIN),
         "package" to intent.getStringExtra(EXTRA_PACKAGE),
         "trusted" to intent.getBooleanExtra(EXTRA_TRUSTED, true),
+        "mode" to if (typeMode) "type" else "fill",
     )
+
+    /** True when the app keyboard or the accessibility service opened the window. */
+    private val typeMode: Boolean get() = intent.getStringExtra(EXTRA_MODE) == MODE_TYPE
+
+    /**
+     * Type mode: the selected entry becomes the entry that the keyboard and
+     * the accessibility service type into the app of the request. It is
+     * kept in memory only.
+     */
+    fun chooseType(item: AutofillIndex.Item) {
+        TypeTarget.set(item, intent.getStringExtra(EXTRA_PACKAGE), intent.getBooleanExtra(EXTRA_NOTIFY, false))
+        finish()
+    }
 
     @Suppress("DEPRECATION")
     fun choose(title: String, user: String, password: String) {
@@ -39,7 +54,7 @@ class AutofillActivity : MainActivity() {
     }
 
     fun cancel() {
-        setResult(Activity.RESULT_CANCELED)
+        if (!typeMode) setResult(Activity.RESULT_CANCELED)
         finish()
     }
 
@@ -57,5 +72,23 @@ class AutofillActivity : MainActivity() {
         const val EXTRA_TRUSTED = "kpm.trusted"
         const val EXTRA_USER_ID = "kpm.userId"
         const val EXTRA_PASSWORD_ID = "kpm.passwordId"
+        const val EXTRA_MODE = "kpm.mode"
+        const val MODE_TYPE = "type"
+        const val EXTRA_NOTIFY = "kpm.notify"
+
+        /**
+         * The selection window in type mode, for the app [pkg] (and its web
+         * page [domain]). [forService] is true when the accessibility
+         * service opens it and types after the selection.
+         */
+        fun typeIntent(context: Context, pkg: String, domain: String?, forService: Boolean = false): Intent =
+            Intent(context, AutofillActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                putExtra(EXTRA_MODE, MODE_TYPE)
+                putExtra(EXTRA_NOTIFY, forService)
+                putExtra(EXTRA_PACKAGE, pkg)
+                putExtra(EXTRA_DOMAIN, domain)
+                putExtra(EXTRA_TRUSTED, true)
+            }
     }
 }

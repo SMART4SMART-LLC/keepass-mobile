@@ -4,6 +4,8 @@ import 'package:kpasslib/kpasslib.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_state.dart';
+import '../core/autofill.dart';
+import '../core/autotype_bridge.dart';
 import '../core/kdbx_util.dart';
 import '../core/log.dart';
 import '../core/placeholders.dart';
@@ -57,6 +59,35 @@ class _EntryScreenState extends State<EntryScreen> {
       ));
     } catch (err) {
       AppLog.error('copy', err);
+    }
+  }
+
+  /// Auto-type: makes this entry the one that the app keyboard and the
+  /// accessibility service type into the next app.
+  Future<void> _typeInto() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final st = await AutoTypeBridge.status();
+      if (!st.keyboardEnabled && !st.accessibilityEnabled) {
+        messenger.showSnackBar(SnackBar(
+          content: const Text('Switch on the app keyboard or the accessibility service first.'),
+          action: SnackBarAction(label: 'Keyboards', onPressed: AutoTypeBridge.openKeyboardSettings),
+        ));
+        return;
+      }
+      await AutoTypeBridge.typeEntry(AutofillBridge.itemOf(db, e));
+      AppLog.add('auto-type: entry selected on the entry screen');
+      if (st.keyboardEnabled && !st.keyboardSelected) await AutoTypeBridge.showKeyboardPicker();
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(SnackBar(
+        duration: const Duration(seconds: 6),
+        content: Text(st.keyboardEnabled
+            ? 'Open the other app and tap the input field. The entry stays ready for 5 minutes.'
+            : 'Open the other app, tap the input field and press the accessibility button. The entry stays '
+                'ready for 5 minutes.'),
+      ));
+    } catch (err) {
+      AppLog.error('type into another app', err);
     }
   }
 
@@ -156,9 +187,13 @@ class _EntryScreenState extends State<EntryScreen> {
                 ),
                 PopupMenuButton<String>(
                   onSelected: (v) {
+                    if (v == 'type') _typeInto();
                     if (v == 'delete') _delete();
                   },
-                  itemBuilder: (_) => const [PopupMenuItem(value: 'delete', child: Text('Delete'))],
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'type', child: Text('Type into another app')),
+                    PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  ],
                 ),
               ],
       ),

@@ -8,7 +8,7 @@ The function reference is KeePass 2.61.1 for Windows. Files that the app saves s
 
 ## First use
 
-1. Install the APK from the folder `release` (`keepass-mobile-1.1.0.apk`), or build it (see Build). Copy it to the phone and open it; Android asks you to allow the install from that source. There is no release in an app store.
+1. Download the APK from the GitHub release of the version (Releases page of this repository, file `keepass-mobile-<version>.apk`), or build it (see Build). Open it on the phone (copy it there first if you downloaded it on a computer); Android asks you to allow the install from that source. There is no release in an app store.
 2. Start the app and select the database file with the Android file picker. Unlock it with the master password, the key file, or both. "Use fingerprint next time" on the unlock screen turns on fingerprint unlock.
 3. Autofill: open the database menu, Settings, Autofill service. Android shows its list of autofill services. Select KeePass Mobile.
 4. Synchronization: open the database menu, Synchronization target, and give the SFTP server, the Windows share or the file on the phone. "Synchronize" in the same menu then runs one synchronization. To synchronize after each open or save, make a trigger from a template in Settings, Triggers.
@@ -73,7 +73,7 @@ The first build needs a network connection: the package `dart_smb2` downloads it
 
 The app icon comes from `app/assets/icon.png` (and `icon_foreground.png`, the white lock on a transparent canvas for the adaptive and themed icon). After a change to these images, run `dart run flutter_launcher_icons` in `app`.
 
-The native key derivation library (Argon2 and the AES-KDF rounds) is built by CMake from `app/android/app/src/main/cpp`. The release build is signed with the debug key until a release key is set in `app/android/app/build.gradle.kts`. The APK in `release` is signed with the debug key of the build machine. Android installs an update over an installed copy only when both are signed with the same key; otherwise uninstall the old copy first. An uninstall removes the data of the app (settings, list of database files, synchronization targets, triggers, generator profiles, fingerprint unlock), not the database files.
+The native key derivation library (Argon2 and the AES-KDF rounds) is built by CMake from `app/android/app/src/main/cpp`. The release build is signed with the debug key until a release key is set in `app/android/app/build.gradle.kts`. The APK of a GitHub release is signed with the debug key of the build machine. Android installs an update over an installed copy only when both are signed with the same key; otherwise uninstall the old copy first. An uninstall removes the data of the app (settings, list of database files, synchronization targets, triggers, generator profiles, fingerprint unlock), not the database files.
 
 ## Structure
 
@@ -87,7 +87,6 @@ The native key derivation library (Argon2 and the AES-KDF rounds) is built by CM
 | `app/android/app/src/main/cpp` | Argon2 (reference implementation, CC0 or Apache 2.0) and AES-256 rounds |
 | `app/test` | Unit tests: merge rules, triggers, synchronization targets, connection failures, password generator, match of a saved login, auto-type sequences; widget tests: trigger wizard, password generator |
 | `app/assets/licenses` | License texts of libsmb2 and OpenSSL for the license page of the app |
-| `release` | The release APK of each version |
 
 ## Test status
 
@@ -106,7 +105,7 @@ Tested by hand with the release build on an Android 13 emulator:
 - Windows share: the login to the SMB server of a Windows PC was refused with a wrong account, as expected. The messages for an unknown server name and for a server that does not answer were shown.
 - Auto-type (debug build; the release build with one keyboard login): the app keyboard and the accessibility service in a test app with a login form and in a form of the Android settings (user name, next field, password, Enter). Several matching entries, the key "Fields", the key "Change", a sequence that is not supported, a locked database (unlock, select, then typed), and the entry menu "Type into another app".
 - App keyboard as a full keyboard (debug build, tablet screen and phone screen size; the release build opens it): letters, Shift once and all capitals, both symbol pages, Delete once and held, the master password and the entry search in the app window typed with it, then "Login" in the test app.
-- The APK of version 1.1.0 in `release`: it installs over the earlier build, shows version 1.1.0, starts, and the app keyboard opens.
+- The APK of the GitHub release 1.1.0: it installs over the earlier build, shows version 1.1.0, starts, and the app keyboard opens.
 
 Not tested yet:
 
